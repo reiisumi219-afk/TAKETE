@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>タスク管理</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="Tasks">
     <style>
         * {
             margin: 0;
@@ -500,6 +505,58 @@
         let currentUser = null;
         let tasksData = {};
 
+        // Service Worker登録
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/task-manager/service-worker.js')
+                .then(reg => console.log('Service Worker registered'))
+                .catch(err => console.log('Service Worker registration failed', err));
+        }
+
+        // 通知権限をリクエスト
+        async function requestNotificationPermission() {
+            if ('Notification' in window && Notification.permission === 'default') {
+                const permission = await Notification.requestPermission();
+                return permission === 'granted';
+            }
+            return Notification.permission === 'granted';
+        }
+
+        // ローカル通知を表示
+        function showLocalNotification(title, body) {
+            if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification(title, {
+                    body: body,
+                    icon: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="40" fill="%23000" stroke="%23fff" stroke-width="3"/%3E%3C/svg%3E',
+                    badge: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="40" fill="%23fff"/%3E%3C/svg%3E',
+                    vibrate: [200, 100, 200],
+                    requireInteraction: false
+                });
+            }
+        }
+
+        // 曜日別タスクの通知チェック
+        function checkWeeklyTaskNotifications() {
+            if (!tasksData.weekly_tasks) return;
+
+            const now = new Date();
+            const currentTime = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+            const weekdays = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
+            const currentDay = weekdays[now.getDay()];
+
+            const tasks = tasksData.weekly_tasks[currentDay] || [];
+            
+            tasks.forEach(task => {
+                if (typeof task === 'object' && task.notify && task.time === currentTime) {
+                    showLocalNotification(`${currentDay}の業務`, task.text);
+                }
+            });
+        }
+
+        // 1分ごとに通知チェック
+        setInterval(() => {
+            checkWeeklyTaskNotifications();
+        }, 60000);
+
         window.doLogin = async function() {
             const email = document.getElementById('loginEmail').value;
             const password = document.getElementById('loginPassword').value;
@@ -517,6 +574,9 @@
                 document.getElementById('userEmail').textContent = email;
                 document.getElementById('loginPage').style.display = 'none';
                 document.getElementById('mainApp').style.display = 'block';
+                
+                // 通知権限をリクエスト
+                await requestNotificationPermission();
                 
                 loadTasks();
             } catch (error) {
